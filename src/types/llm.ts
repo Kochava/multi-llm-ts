@@ -31,6 +31,12 @@ export type LlmResponse = {
   logprobs?: LlmLogprob[]
 }
 
+// an Anthropic thinking block, kept verbatim so a tool turn can be replayed
+// in a later request (Anthropic checks the signature). Opaque to callers.
+export type LlmThinkingBlock =
+  { type: 'thinking', thinking: string, signature: string } |
+  { type: 'redacted_thinking', data: string }
+
 export type LlmToolCall = {
   id: string
   function: string
@@ -236,6 +242,7 @@ export type LlmCompletionPayloadContent = {
   content: string|LlmContentPayload[]
   images?: string[]
   tool_calls?: any[]
+  thinking_blocks?: LlmThinkingBlock[]
 }
 
 export type LlmCompletionPayloadTool = {
@@ -308,6 +315,8 @@ export type LlmChunkContent = {
   type: 'content'|'reasoning'
   text: string
   thoughtSignature?: string
+  // set on the empty reasoning chunk that closes an Anthropic thinking block
+  thinkingBlock?: LlmThinkingBlock
   done: boolean
 }
 

@@ -9,7 +9,7 @@ import Attachment from '../models/attachment'
 import Message from '../models/message'
 import { Plugin } from '../plugin'
 import { ChatModel, EngineCreateOpts, ModelAnthropic, ModelCapabilities } from '../types/index'
-import { LlmChunk, LlmCompletionOpts, LlmCompletionPayload, LlmReasoningEffort, LlmResponse, LlmStream, LlmStreamingContext, LlmStreamingResponse, LlmToolCallInfo, LlmUsage } from '../types/llm'
+import { LlmChunk, LlmCompletionOpts, LlmCompletionPayload, LlmReasoningEffort, LlmResponse, LlmStream, LlmStreamingContext, LlmStreamingResponse, LlmThinkingBlock, LlmToolCallInfo, LlmUsage } from '../types/llm'
 import { addUsages, zeroUsage } from '../usage'
 import { pluginParamToJsonSchema } from '../tools'
 import { PluginExecutionResult, PluginParameter } from '../types/plugin'
@@ -37,6 +37,8 @@ export type AnthropicStreamingContext = LlmStreamingContext<MessageParam> & {
   requestUsage: LlmUsage
   thinkingBlock?: string
   thinkingSignature?: string
+  // the thinking block being streamed, emitted whole when it closes
+  currentThinkingBlock?: LlmThinkingBlock
   textContentBlock?: string
   firstTextBlockStart: boolean
 }
@@ -387,6 +389,7 @@ export default class extends LlmEngine {
     context.requestUsage = zeroUsage()
     context.thinkingBlock = undefined
     context.thinkingSignature = ''
+    context.currentThinkingBlock = undefined
     context.textContentBlock = undefined
 
     // tools in anthropic format
@@ -624,6 +627,11 @@ export default class extends LlmEngine {
 
       if (chunk.content_block.type == 'thinking') {
         context.thinkingBlock = ''
+        context.currentThinkingBlock = { type: 'thinking', thinking: '', signature: '' }
+      }
+
+      if (chunk.content_block.type == 'redacted_thinking') {
+        context.currentThinkingBlock = { type: 'redacted_thinking', data: chunk.content_block.data }
       }
 
       if (chunk.content_block.type == 'tool_use') {
@@ -652,12 +660,18 @@ export default class extends LlmEngine {
       // thinking
       if (chunk.delta.type === 'thinking_delta') {
         context.thinkingBlock += chunk.delta.thinking
+        if (context.currentThinkingBlock?.type === 'thinking') {
+          context.currentThinkingBlock.thinking += chunk.delta.thinking
+        }
         yield { type: 'reasoning', text: chunk.delta.thinking, done: false }
       }
 
       // thinking signature
       if (chunk.delta.type === 'signature_delta') {
         context.thinkingSignature = chunk.delta.signature
+        if (context.currentThinkingBlock?.type === 'thinking') {
+          context.currentThinkingBlock.signature = chunk.delta.signature
+        }
       }
 
       // citation
@@ -671,6 +685,13 @@ export default class extends LlmEngine {
         yield { type: 'content', text: chunk.delta.text, done: false }
       }
 
+    }
+
+    // a closed thinking block goes out whole, signature included, so a caller
+    // can replay the turn in a later request (Message.thinkingBlocks)
+    if (chunk.type == 'content_block_stop' && context.currentThinkingBlock) {
+      yield { type: 'reasoning', text: '', thinkingBlock: context.currentThinkingBlock, done: false }
+      context.currentThinkingBlock = undefined
     }
 
     // tool call?
@@ -795,7 +816,16 @@ export default class extends LlmEngine {
     }
   }
 
+  supportsThinkingBlocks(): boolean {
+    return true
+  }
+
   buildAnthropicPayload(model: ChatModel, thread: Message[], opts?: LlmCompletionOpts): MessageParam[] {
+
+    // with caller-executed tools, an assistant message is one model turn: its
+    // text came before its tool calls. Otherwise (desktop history) the text is
+    // the final answer, written after the tools ran.
+    const singleTurn = opts?.toolExecution === 'external'
 
     const payload = this.buildPayload(model, thread, opts)
 
@@ -806,6 +836,19 @@ export default class extends LlmEngine {
         const message: MessageParam = {
           role: 'assistant' as const,
           content: [] as ContentBlockParam[]
+        }
+
+        // thinking blocks first, verbatim: Anthropic checks their signatures
+        for (const block of (item.thinking_blocks || []) as LlmThinkingBlock[]) {
+          (message.content as any[]).push(block.type === 'thinking'
+            ? { type: 'thinking', thinking: block.thinking, signature: block.signature }
+            : { type: 'redacted_thinking', data: block.data })
+        }
+
+        // then the text the model wrote before calling the tools
+        const text = typeof item.content === 'string' ? item.content : (item.content as any[]).filter((c) => c.type === 'text').map((c) => c.text).join('')
+        if (singleTurn && text.length) {
+          (message.content as any[]).push({ type: 'text', text })
         }
 
         for (const tc of item.tool_calls) {
@@ -828,6 +871,11 @@ export default class extends LlmEngine {
 
         arr.push(message)
 
+        // the text is already in the turn
+        if (singleTurn) {
+          return arr
+        }
+
       }
 
       if (item.role === 'tool') {
@@ -836,6 +884,17 @@ export default class extends LlmEngine {
           type: 'tool_result' as const,
           tool_use_id: item.tool_call_id,
           content: item.content
+        }
+
+        // single turns: the results go in the user message right after the turn
+        if (singleTurn) {
+          const last = arr[arr.length - 1]
+          if (last?.role === 'user' && Array.isArray(last.content) && (last.content as any[]).every((c: any) => c.type === 'tool_result')) {
+            (last.content as any[]).push(content)
+          } else {
+            arr.push({ role: 'user' as const, content: [ content ] })
+          }
+          return arr
         }
 
         // append to previous user message if possible

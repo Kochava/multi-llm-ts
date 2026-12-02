@@ -288,7 +288,11 @@ test.each([
   ['deepseek', () => new DeepSeek({ apiKey: '123' }), 'deepseek-chat'],
 ])('%s replays tool calls and results', (_, create, model) => {
   const engine = create() as OpenAI
-  const payload: any[] = engine.buildOpenAIPayload(engine.buildModel(model), replayThread())
+  const thread = replayThread()
+  // Anthropic-only data never reaches another provider
+  thread[2].thinkingBlocks = [{ type: 'thinking', thinking: 't', signature: 's' }]
+  const payload: any[] = engine.buildOpenAIPayload(engine.buildModel(model), thread, { toolExecution: 'external' })
+  expect(JSON.stringify(payload)).not.toContain('thinking')
   const assistant = payload.find((p) => p.role === 'assistant')
   expect(assistant.tool_calls).toEqual([
     { type: 'function', id: 'id_1', function: { name: 'plugin1', arguments: '{}' } },
@@ -331,12 +335,15 @@ test('mistralai replays tool calls and results', () => {
 
 test('anthropic replays tool calls and results', () => {
   const engine = new Anthropic({ apiKey: '123' })
-  const payload: any[] = engine.buildAnthropicPayload(engine.buildModel('claude-sonnet-5'), replayThread())
+  const payload: any[] = engine.buildAnthropicPayload(engine.buildModel('claude-sonnet-5'), replayThread(), { toolExecution: 'external' })
+  // one turn: the text came before the calls, and the request ends on the results
   const assistant = payload.find((p) => p.role === 'assistant')
-  expect(assistant.content).toEqual(expect.arrayContaining([
+  expect(assistant.content).toEqual([
+    { type: 'text', text: 'Checking' },
     { type: 'tool_use', id: 'id_1', name: 'plugin1', input: {} },
     { type: 'tool_use', id: 'id_2', name: 'plugin2', input: { q: 'arg' } },
-  ]))
+  ])
+  expect(payload[payload.length - 1].role).toBe('user')
   // both results go back in one user message, right after the assistant turn
   const index = payload.indexOf(assistant)
   expect(payload[index + 1].role).toBe('user')
