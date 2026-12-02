@@ -801,6 +801,12 @@ export default class extends LlmEngine {
 
   async responsesStream(model: ChatModel, thread: Message[], opts?: LlmCompletionOpts): Promise<LlmStreamingResponse<OpenAIStreamingContext>> {
 
+    // the Responses API runs tools in its own loop: refuse rather than run
+    // tools the caller asked to run itself
+    if (opts?.toolExecution === 'external') {
+      throw new Error(`[${this.getName()}] toolExecution 'external' is not supported with the Responses API (model ${model.id})`)
+    }
+
     // log
     logger.log(`[${this.getName()}] prompting model ${model.id}`)
 
