@@ -1,5 +1,5 @@
 
-import { LlmRole, LlmChunkContent, LlmToolCall } from '../types/llm'
+import { LlmRole, LlmChunkContent, LlmReasoningItem, LlmToolCall } from '../types/llm'
 import Attachment from './attachment'
 
 export default class Message {
@@ -11,6 +11,8 @@ export default class Message {
   toolCalls: LlmToolCall[]
   thoughtSignature?: string
   reasoningDetails?: any
+  // OpenAI Responses API reasoning items of this turn, replayed before it
+  reasoningItems?: LlmReasoningItem[]
 
   get contentForModel(): string {
     return this.content

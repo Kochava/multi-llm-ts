@@ -145,7 +145,9 @@ export default class extends LlmEngine {
     if (this.getId() !== 'openai') {
       return false
     }
-    return isGpt56PlusModel(model.id) || ['o3-pro*', 'codex*'].some((m) => minimatch(model.id, m))
+    // codex models are named gpt-5.3-codex, gpt-5.1-codex-max...: chat/completions
+    // answers 404 "Use the v1/responses endpoint instead"
+    return isGpt56PlusModel(model.id) || ['o3-pro*', 'codex*', '*-codex', '*-codex-*'].some((m) => minimatch(model.id, m))
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -663,7 +665,8 @@ export default class extends LlmEngine {
     logger.log(`[${this.getName()}] prompting model ${model.id}`)
 
     // Build request for Responses API
-    const request = await this.buildResponsesRequest(model, thread, opts, false)
+    let request = await this.buildResponsesRequest(model, thread, opts, false)
+    const stateless = this.responsesStateless(opts)
 
     // init stuff
     let text = ''
@@ -776,9 +779,10 @@ export default class extends LlmEngine {
         }
 
         // build follow-up request
-        const followUpReq = this.buildResponsesFollowUpRequest(request, response.id, followReqInput, false)
+        const followUpReq = this.buildResponsesFollowUpRequest(request, response.id, this.responsesOutputToInput(response.output), followReqInput, false, stateless)
         await this.attachResponsesTools(followUpReq, model, opts)
         activeTools = followUpReq.tools
+        request = followUpReq
         
         // debug
         logger.debug('[responses] FOLLOW-UP REQUEST', JSON.stringify(followUpReq, null, 2))
@@ -801,16 +805,14 @@ export default class extends LlmEngine {
 
   async responsesStream(model: ChatModel, thread: Message[], opts?: LlmCompletionOpts): Promise<LlmStreamingResponse<OpenAIStreamingContext>> {
 
-    // the Responses API runs tools in its own loop: refuse rather than run
-    // tools the caller asked to run itself
-    if (opts?.toolExecution === 'external') {
-      throw new Error(`[${this.getName()}] toolExecution 'external' is not supported with the Responses API (model ${model.id})`)
-    }
-
     // log
     logger.log(`[${this.getName()}] prompting model ${model.id}`)
 
-    const request = await this.buildResponsesRequestFromMessages(model, thread, opts, true)
+    // the caller runs the tools: the round's calls are handed over, not run
+    const external = opts?.toolExecution === 'external'
+    const stateless = this.responsesStateless(opts)
+
+    let request = await this.buildResponsesRequestFromMessages(model, thread, opts, true)
     const stream = await this.createResponse(request, model, opts) as AsyncIterable<ResponseStreamEvent>
     logger.debug('[responsesStream] subscribed')
 
@@ -848,6 +850,8 @@ export default class extends LlmEngine {
         // Track function-call tool invocations that the model initiates while streaming.
         // We gather their incremental arguments and execute them once finalized.
         const pendingCalls: ResponseFunctionToolCall[] = []
+        // the round's output items in order, replayed by a stateless follow-up
+        const roundOutput: any[] = []
         const toolExecutions = new Map<string, Promise<ResponsesToolExecutionResult>>()
         const toolChunkQueue: LlmChunk[] = []
         const preparationStatuses: Record<string, string> = {}
@@ -1110,6 +1114,7 @@ export default class extends LlmEngine {
 
                   // record the tool call
                   pendingCalls.push(ev.item)
+                  roundOutput.push(ev.item)
                   const partialArgs = this.parsePartialToolArgs(ev.item.arguments)
                   const preparationStatus = this.getToolPreparationDescription(ev.item.name, partialArgs)
                   const preparationStatusKey = ev.item.id || ev.item.call_id || ''
@@ -1135,14 +1140,25 @@ export default class extends LlmEngine {
               switch (ev.item.type) {
                 case 'reasoning':
                   thinking = false
+                  roundOutput.push(ev.item)
+                  // stateless: the caller keeps it to replay the turn (Message.reasoningItems)
+                  if (stateless) {
+                    yield { type: 'reasoning', text: '', reasoningItem: ev.item as any, done: false }
+                  }
+                  break
+                case 'message':
+                  roundOutput.push(ev.item)
                   break
                 case 'function_call': {
                   const toolCall = findPendingCall(ev.item) || ev.item
                   if (!pendingCalls.includes(toolCall)) {
                     pendingCalls.push(toolCall)
+                    roundOutput.push(toolCall)
                   }
                   mergeToolCall(toolCall, ev.item)
-                  startToolExecution(toolCall)
+                  if (!external) {
+                    startToolExecution(toolCall)
+                  }
                   break
                 }
               }
@@ -1225,6 +1241,16 @@ export default class extends LlmEngine {
           break
         }
 
+        // the caller runs the tools: hand every call over and end the generation
+        if (external) {
+          yield* this.emitRequestedToolCalls(pendingCalls.map((toolCall) => {
+            let args: any = toolCall.arguments
+            try { args = parseToolCallArgs(toolCall) } catch { /* passed through raw */ }
+            return { id: toolCall.call_id || toolCall.id || '', function: toolCall.name, args }
+          }), context)
+          return
+        }
+
         // Some providers/tests may omit response.output_item.done for function calls.
         // Preserve the old behavior by starting any remaining tools after the stream ends.
         for (const toolCall of pendingCalls) {
@@ -1261,9 +1287,10 @@ export default class extends LlmEngine {
           }))
 
         // now we can build the follow-up request
-        const followReq = this.buildResponsesFollowUpRequest(request, responseId, followReqInput, true)
+        const followReq = this.buildResponsesFollowUpRequest(request, responseId, this.responsesOutputToInput(roundOutput), followReqInput, true, stateless)
         await this.attachResponsesTools(followReq, model, opts)
         activeTools = followReq.tools
+        request = followReq
         
         // debug
         logger.debug('[responsesStream] FOLLOW-UP STREAM REQ', JSON.stringify(followReq, null, 2))
@@ -1322,8 +1349,11 @@ export default class extends LlmEngine {
     // now we need to build the input
     let input: string | ResponseInputItem[] = ''
 
+    // stateless: the whole thread is re-sent, never previous_response_id
+    const stateless = this.responsesStateless(opts)
+
     // if we have a response id we will continue the response
-    if (opts?.responseId) {
+    if (opts?.responseId && !stateless) {
       input = extractText(payload[payload.length - 1])
     } else {
       input = []
@@ -1373,6 +1403,12 @@ export default class extends LlmEngine {
 
           const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : []
           const assistantText = extractText(msg)
+
+          // the turn's reasoning items first, verbatim: their encrypted
+          // content is verified (only set when stateless, see buildPayload)
+          for (const item of msg.reasoning_items ?? []) {
+            input.push(item as ResponseInputItem)
+          }
 
           if (assistantText || !toolCalls.length) {
             input.push({
@@ -1425,7 +1461,7 @@ export default class extends LlmEngine {
     const req: ResponseCreateParams = {
       model: model.id,
       ...(instructions ? { instructions } : {}),
-      ...(opts?.responseId ? { previous_response_id: opts.responseId } : {}),
+      ...(opts?.responseId && !stateless ? { previous_response_id: opts.responseId } : {}),
       input,
       stream,
       // same completion options the chat/completions path maps
@@ -1434,6 +1470,12 @@ export default class extends LlmEngine {
       ...(this.modelSupportsTopP(model) && opts?.top_p ? { top_p: opts.top_p } : {}),
       ...(this.supportsServiceTiering() && opts?.serviceTier ? { service_tier: opts.serviceTier } : {}),
       ...(opts?.customOpts ? opts.customOpts : {}),
+    }
+
+    // stateless: nothing kept by OpenAI, reasoning handed back encrypted
+    if (stateless) {
+      req.store = false
+      req.include = [...new Set([...(req.include ?? []), 'reasoning.encrypted_content' as const])]
     }
 
     // the Responses API nests the effort rather than taking a flat
@@ -1468,18 +1510,45 @@ export default class extends LlmEngine {
       : this.client.responses.create(request)
   }
 
-  // previous_response_id does not carry instructions, reasoning or text format
-  // over to the next round, so they must be re-sent on every follow-up
-  private buildResponsesFollowUpRequest(request: ResponseCreateParams, previousResponseId: string, input: ResponseInputItem[], stream: boolean): ResponseCreateParams {
-    return {
-      model: request.model,
-      previous_response_id: previousResponseId,
-      input,
-      stream,
-      ...(request.instructions ? { instructions: request.instructions } : {}),
-      ...(request.reasoning ? { reasoning: request.reasoning } : {}),
-      ...(request.text ? { text: request.text } : {}),
+  // Responses API without server-side state (see LlmCompletionOpts.responsesStateless)
+  responsesStateless(opts?: LlmCompletionOpts): boolean {
+    return opts?.toolExecution === 'external' || opts?.responsesStateless === true || opts?.customOpts?.store === false
+  }
+
+  supportsReasoningItems(model: ChatModel, opts?: LlmCompletionOpts): boolean {
+    return this.shouldUseResponsesApi(model, opts) && this.responsesStateless(opts)
+  }
+
+  // a round's output as input for the next request: reasoning items verbatim,
+  // the text the model wrote and its calls (without item ids, which only
+  // resolve against stored responses)
+  private responsesOutputToInput(output: any[]): ResponseInputItem[] {
+    const input: ResponseInputItem[] = []
+    for (const item of output) {
+      if (item.type === 'reasoning') {
+        input.push(item)
+      } else if (item.type === 'message') {
+        const text = (item.content ?? []).filter((c: any) => c.type === 'output_text').map((c: any) => c.text ?? '').join('')
+        if (text) input.push({ role: 'assistant', content: text })
+      } else if (item.type === 'function_call') {
+        input.push({ type: 'function_call', call_id: item.call_id, name: item.name, arguments: item.arguments ?? '' })
+      }
     }
+    return input
+  }
+
+  // the next request of a tool round. Everything the first request set is
+  // kept: instructions, reasoning, text format, temperature, max_output_tokens,
+  // service_tier and customOpts (store:false among them). Stateless, the whole
+  // input is re-sent with the round's output; otherwise it chains on
+  // previous_response_id. Tools are attached again by the caller.
+  private buildResponsesFollowUpRequest(request: ResponseCreateParams, previousResponseId: string, roundOutput: ResponseInputItem[], toolOutputs: ResponseInputItem[], stream: boolean, stateless: boolean): ResponseCreateParams {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { tools, tool_choice, previous_response_id, input, stream: _stream, ...rest } = request
+    if (stateless) {
+      return { ...rest, input: [...(input as ResponseInputItem[]), ...roundOutput, ...toolOutputs], stream }
+    }
+    return { ...rest, previous_response_id: previousResponseId, input: toolOutputs, stream }
   }
 
   private async attachResponsesTools(req: ResponseCreateParams, model: ChatModel, opts?: LlmCompletionOpts): Promise<void> {

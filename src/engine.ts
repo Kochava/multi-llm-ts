@@ -309,6 +309,11 @@ export default abstract class LlmEngine {
     return false
   }
 
+  // reasoning items are an OpenAI Responses API concept; other payloads reject unknown fields
+  supportsReasoningItems(_model: ChatModel, _opts?: LlmCompletionOpts): boolean {
+    return false
+  }
+
   buildPayload<T = LlmCompletionPayload>(model: ChatModel, thread: Message[] | string, opts?: LlmCompletionOpts): T[] {
 
     if (typeof thread === 'string') {
@@ -335,6 +340,7 @@ export default abstract class LlmEngine {
             ...(this.supportsThoughtSignatures() && msg.thoughtSignature ? { thoughtSignature: msg.thoughtSignature } : {}),
           }],
           ...(msg.reasoningDetails ? { reasoning_details: msg.reasoningDetails } : {}),
+          ...(msg.role === 'assistant' && msg.reasoningItems?.length && this.supportsReasoningItems(model, opts) ? { reasoning_items: msg.reasoningItems } : {}),
         }
         
         // Attachments array may be absent when Message-like objects are supplied.
@@ -746,7 +752,7 @@ export default abstract class LlmEngine {
    * the round's calls are cleared to keep a trailing chunk from emitting them
    * again (xAI, for one, sends no tool finish reason).
    */
-  private *emitRequestedToolCalls(toolCalls: LlmToolCall[], context: LlmStreamingContext): Generator<LlmChunk> {
+  protected *emitRequestedToolCalls(toolCalls: LlmToolCall[], context: LlmStreamingContext): Generator<LlmChunk> {
 
     for (const toolCall of toolCalls) {
 
