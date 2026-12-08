@@ -77,6 +77,28 @@ Store the assistant turn as `Message('assistant', text, undefined, toolCalls)` w
 
 Keep any provider data the chunks carried (`thoughtSignature`, `reasoningDetails`) on the tool call, and treat it as opaque: send it back unchanged.
 
+## Anthropic Extended Thinking
+
+With extended thinking on, Anthropic requires a tool turn to be sent back with its thinking blocks and their signatures. Under `toolExecution: 'external'`, each thinking block is also emitted whole when it closes, on an empty `reasoning` chunk:
+
+```typescript
+{ type: 'reasoning', text: '', thinkingBlock: { type: 'thinking', thinking, signature } | { type: 'redacted_thinking', data }, done: false }
+```
+
+Collect them, in order, into the turn's `Message.thinkingBlocks`:
+
+```typescript
+const thinkingBlocks = []
+for await (const chunk of model.generate(thread, { toolExecution: 'external' })) {
+  if (chunk.type === 'reasoning' && chunk.thinkingBlock) thinkingBlocks.push(chunk.thinkingBlock)
+  // ... text and requested calls as above
+}
+const turn = new Message('assistant', text, undefined, toolCalls)
+turn.thinkingBlocks = thinkingBlocks
+```
+
+The turn then replays as `[thinking..., text, tool_use...]`, followed by one user message with all its `tool_result`s. Thinking blocks are only sent to Anthropic. Without `toolExecution: 'external'`, neither the stream nor the payload changes.
+
 ## Not Supported
 
 These paths run tools in their own loop, so they refuse the option with an error instead of running tools:

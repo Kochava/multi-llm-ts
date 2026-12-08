@@ -309,6 +309,11 @@ export default abstract class LlmEngine {
     return false
   }
 
+  // thinking blocks are an Anthropic concept; other providers reject unknown fields
+  supportsThinkingBlocks(): boolean {
+    return false
+  }
+
   buildPayload<T = LlmCompletionPayload>(model: ChatModel, thread: Message[] | string, opts?: LlmCompletionOpts): T[] {
 
     if (typeof thread === 'string') {
@@ -335,6 +340,7 @@ export default abstract class LlmEngine {
             ...(this.supportsThoughtSignatures() && msg.thoughtSignature ? { thoughtSignature: msg.thoughtSignature } : {}),
           }],
           ...(msg.reasoningDetails ? { reasoning_details: msg.reasoningDetails } : {}),
+          ...(this.supportsThinkingBlocks() && msg.thinkingBlocks?.length ? { thinking_blocks: msg.thinkingBlocks } : {}),
         }
         
         // Attachments array may be absent when Message-like objects are supplied.

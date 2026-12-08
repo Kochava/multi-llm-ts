@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - [All] Caller-executed tool calls (`toolExecution: 'external'`): `generate()` returns the requested calls instead of running them
 - [All] Expose provider base URLs programmatically
 - [Google] Base URL support
+- [Anthropic] Thinking blocks replay across separate `generate()` calls with caller-executed tools (`Message.thinkingBlocks`)
 - [Ollama] Handling of logprobs
 
 ### Changed
