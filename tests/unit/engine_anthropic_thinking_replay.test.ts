@@ -168,7 +168,7 @@ test('closing a thinking block emits it whole on an empty reasoning chunk', asyn
   responses.queue = [response([{ thinking: 'abcdefgh', signature: 'sig' }, { redacted: 'opaque' }, { text: 'hi' }], 'end_turn')]
   const engine = new Anthropic({ apiKey: '123' })
   const chunks: LlmChunk[] = []
-  for await (const chunk of engine.generate(engine.buildModel('claude-sonnet-5'), [new Message('system', 's'), new Message('user', 'u')])) {
+  for await (const chunk of engine.generate(engine.buildModel('claude-sonnet-5'), [new Message('system', 's'), new Message('user', 'u')], { toolExecution: 'external' })) {
     chunks.push(chunk)
   }
   const reasoning = chunks.filter((c) => c.type === 'reasoning') as any[]
@@ -177,6 +177,18 @@ test('closing a thinking block emits it whole on an empty reasoning chunk', asyn
     ['', { type: 'thinking', thinking: 'abcdefgh', signature: 'sig' }],
     ['', { type: 'redacted_thinking', data: 'opaque' }],
   ])
+})
+
+test('the desktop stream is unchanged: no thinking block chunks when the engine runs the tools', async () => {
+  responses.queue = [response([{ thinking: 'abcdefgh', signature: 'sig' }, { redacted: 'opaque' }, { text: 'hi' }], 'end_turn')]
+  const engine = new Anthropic({ apiKey: '123' })
+  const chunks: LlmChunk[] = []
+  for await (const chunk of engine.generate(engine.buildModel('claude-sonnet-5'), [new Message('system', 's'), new Message('user', 'u')])) {
+    chunks.push(chunk)
+  }
+  const reasoning = chunks.filter((c) => c.type === 'reasoning') as any[]
+  expect(reasoning.map((c) => c.text)).toEqual(['abcd', 'efgh'])
+  expect(reasoning.some((c) => c.thinkingBlock)).toBe(false)
 })
 
 test('desktop history replay is unchanged without toolExecution external', () => {

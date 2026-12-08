@@ -688,9 +688,12 @@ export default class extends LlmEngine {
     }
 
     // a closed thinking block goes out whole, signature included, so a caller
-    // can replay the turn in a later request (Message.thinkingBlocks)
+    // running the tools can replay the turn in a later request
+    // (Message.thinkingBlocks). Engine-run tool loops re-attach it themselves.
     if (chunk.type == 'content_block_stop' && context.currentThinkingBlock) {
-      yield { type: 'reasoning', text: '', thinkingBlock: context.currentThinkingBlock, done: false }
+      if (context.opts?.toolExecution === 'external') {
+        yield { type: 'reasoning', text: '', thinkingBlock: context.currentThinkingBlock, done: false }
+      }
       context.currentThinkingBlock = undefined
     }
 
