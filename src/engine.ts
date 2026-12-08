@@ -139,6 +139,11 @@ export default abstract class LlmEngine {
   }
 
   async complete(model: ChatModel|string, thread: Message[], opts?: LlmCompletionOpts): Promise<LlmResponse> {
+    // each provider's chat() runs tools in its own loop: refuse rather than run
+    // tools the caller asked to run itself
+    if (opts?.toolExecution === 'external') {
+      throw new Error(`[${this.getName()}] toolExecution 'external' is only supported by generate()`)
+    }
     const chatModel = this.toModel(model)
     const messages = this.buildPayload(chatModel, thread, opts)
     return await this.chat(chatModel, messages, opts)
@@ -152,6 +157,9 @@ export default abstract class LlmEngine {
       const chatModel = this.toModel(model)
       const response: LlmStreamingResponse = await this.stream(chatModel, thread, opts)
       let currentStream: LlmStream = response.stream
+
+      // toolExecution 'external': what followed the requested tool calls
+      const handoff = { requested: false, done: false, usage: false }
 
       // now we iterate as when the model emits tool call tokens
       // we execute the tools and start a new stream with the results
@@ -193,6 +201,15 @@ export default abstract class LlmEngine {
                 // just forward the message
                 yield msg
 
+                // track the end of an external tool hand-off
+                if (msg.type === 'tool' && msg.state === 'requested') {
+                  handoff.requested = true
+                } else if (handoff.requested && msg.type === 'content' && msg.done) {
+                  handoff.done = true
+                } else if (handoff.requested && msg.type === 'usage') {
+                  handoff.usage = true
+                }
+
               }
 
               // Check abort AFTER yielding (so canceled tool chunks go through)
@@ -217,6 +234,17 @@ export default abstract class LlmEngine {
         if (!nextStream) break
         currentStream = nextStream
 
+      }
+
+      // an external tool hand-off ends like any final turn, whatever the
+      // provider sent after the tool calls: a done chunk, then usage
+      if (handoff.requested) {
+        if (!handoff.done) {
+          yield { type: 'content', text: '', done: true }
+        }
+        if (opts?.usage && !handoff.usage && response.context.usage) {
+          yield { type: 'usage', usage: response.context.usage }
+        }
       }
 
     } catch (error) {
@@ -648,6 +676,12 @@ export default abstract class LlmEngine {
     }
   ): AsyncGenerator<LlmChunk> {
 
+    // the caller runs the tools
+    if (context.opts?.toolExecution === 'external') {
+      yield* this.emitRequestedToolCalls(toolCalls, context)
+      return
+    }
+
     for (const toolCall of toolCalls) {
       const executed = yield* this.executeOneTool(toolCall, context)
 
@@ -676,6 +710,12 @@ export default abstract class LlmEngine {
     }
   ): AsyncGenerator<LlmChunk> {
 
+    // the caller runs the tools
+    if (context.opts?.toolExecution === 'external') {
+      yield* this.emitRequestedToolCalls(toolCalls, context)
+      return
+    }
+
     const completedTools: CompletedToolCall[] = []
 
     for (const toolCall of toolCalls) {
@@ -695,6 +735,49 @@ export default abstract class LlmEngine {
 
     // Finalize: hook, sync, recurse
     yield* this.finalizeToolExecution(context, options.createNewStream)
+  }
+
+  /**
+   * toolExecution: 'external' — hand every tool call of the turn to the caller
+   * instead of running it. One 'requested' chunk per call, complete arguments,
+   * then the generation ends: no tool runs and no follow-up request is made.
+   * Arguments that are not valid JSON are passed through as the raw string.
+   * The rest of the native stream is still read (stop and usage events), so
+   * the round's calls are cleared to keep a trailing chunk from emitting them
+   * again (xAI, for one, sends no tool finish reason).
+   */
+  private *emitRequestedToolCalls(toolCalls: LlmToolCall[], context: LlmStreamingContext): Generator<LlmChunk> {
+
+    for (const toolCall of toolCalls) {
+
+      let params: any = toolCall.args
+      if (typeof params === 'string') {
+        try {
+          params = params.trim() === '' ? {} : JSON.parse(params)
+        } catch {
+          logger.log(`[${this.getName()}] tool call ${toolCall.function} with invalid JSON args: "${toolCall.args}"`)
+        }
+      }
+
+      yield {
+        type: 'tool',
+        id: toolCall.id,
+        name: toolCall.function,
+        state: 'requested',
+        status: this.getToolPreparationDescription(toolCall.function, params),
+        call: {
+          params,
+          result: undefined
+        },
+        ...(toolCall.thoughtSignature ? { thoughtSignature: toolCall.thoughtSignature } : {}),
+        ...(toolCall.reasoningDetails ? { reasoningDetails: toolCall.reasoningDetails } : {}),
+        done: true
+      } as LlmChunk
+
+    }
+
+    context.toolCalls = []
+
   }
 
   /**

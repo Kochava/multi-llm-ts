@@ -212,6 +212,12 @@ export type LlmCompletionOpts = {
   toolExecutionDelegate?: ToolExecutionDelegate
   toolExecutionValidation?: LlmToolExecutionValidationCallback
   toolCallGuard?: LlmToolCallGuard
+  // 'external': generate() does not run tools. It streams the turn's text and
+  // reasoning, emits one 'requested' tool chunk per call the model made (all
+  // parallel calls, complete arguments), then ends. The caller runs the tools
+  // and sends the results back in the thread of its next generate() call.
+  // Default 'internal': the engine runs tools and continues the conversation.
+  toolExecution?: 'internal' | 'external'
   toolCallsInThread?: boolean
   caching?: boolean
   visionFallbackModel?: ChatModel
@@ -310,7 +316,8 @@ export type LlmChunkStream ={
   stream: LlmStream
 }
 
-export type ToolExecutionState = 'preparing' | 'running' | 'completed' | 'canceled' | 'error'
+// 'requested' is only emitted with toolExecution: 'external'
+export type ToolExecutionState = 'preparing' | 'requested' | 'running' | 'completed' | 'canceled' | 'error'
 
 export type LlmChunkTool = {
   type: 'tool'
