@@ -95,6 +95,7 @@ interface LlmCompletionOpts {
   toolExecutionValidation?: ValidationCallback
   toolExecution?: 'internal' | 'external'  // 'external': the caller runs tools
   useOpenAIResponsesApi?: boolean
+  responsesStateless?: boolean  // store:false, reasoning items replayed
   [key: string]: any
 }
 ```

@@ -65,6 +65,14 @@ Exclude from conversation history:
 message.transient?: boolean
 ```
 
+### reasoningItems
+
+OpenAI Responses API reasoning items of an assistant turn, replayed verbatim before it when stateless (see [`responsesStateless`](/guide/generation-options#responsesstateless)). Opaque: store them and send them back unchanged.
+
+```typescript
+message.reasoningItems?: Array<{ type: 'reasoning', [key: string]: any }>
+```
+
 ## Methods
 
 ### attach()

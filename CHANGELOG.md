@@ -9,6 +9,8 @@ All notable changes to this project will be documented in this file.
 - [All] Tool execution delegate for external per-request tools
 - [All] Caller-executed tool calls (`toolExecution: 'external'`): `generate()` returns the requested calls instead of running them
 - [All] Expose provider base URLs programmatically
+- [OpenAI] Caller-executed tool calls on the Responses API
+- [OpenAI] Stateless Responses API (`responsesStateless`): `store: false`, encrypted reasoning items replayed from `Message.reasoningItems`, no `previous_response_id`
 - [Google] Base URL support
 - [Ollama] Handling of logprobs
 
@@ -18,6 +20,8 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - [All] Nested array and array-of-array tool params preservation
 - [Ollama] Model variant wildcard for reasoning models
+- [OpenAI] Responses API tool-round follow-ups keep `customOpts`, temperature, `max_output_tokens`, `service_tier` and `top_p` (a `store: false` broke every tool round)
+- [OpenAI] `gpt-*-codex` models are routed to the Responses API (chat/completions answers 404)
 
 ### Removed
 - N/A

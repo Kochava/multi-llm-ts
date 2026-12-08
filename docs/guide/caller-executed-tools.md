@@ -77,10 +77,28 @@ Store the assistant turn as `Message('assistant', text, undefined, toolCalls)` w
 
 Keep any provider data the chunks carried (`thoughtSignature`, `reasoningDetails`) on the tool call, and treat it as opaque: send it back unchanged.
 
+## OpenAI Responses API
+
+Models routed to the Responses API (gpt-5.6 and later, o3-pro, codex) run stateless under `toolExecution: 'external'` (see [`responsesStateless`](/guide/generation-options#responsesstateless)):
+
+- the requested chunks carry the `call_id` as `id`: echo it back on the tool call
+- each reasoning item is emitted on an empty `reasoning` chunk (`chunk.reasoningItem`): keep them, in order, on the turn's `Message.reasoningItems`
+
+```typescript
+const reasoningItems = []
+for await (const chunk of model.generate(thread, { toolExecution: 'external' })) {
+  if (chunk.type === 'reasoning' && chunk.reasoningItem) reasoningItems.push(chunk.reasoningItem)
+  // ... text and requested calls as above
+}
+const turn = new Message('assistant', text, undefined, toolCalls)
+turn.reasoningItems = reasoningItems
+```
+
+The turn then replays as its reasoning items, its text, its `function_call`s and their `function_call_output`s, with `store: false` and no `previous_response_id`.
+
 ## Not Supported
 
 These paths run tools in their own loop, so they refuse the option with an error instead of running tools:
 
 - `complete()`: use `generate()`
-- the OpenAI Responses API
 - Ollama

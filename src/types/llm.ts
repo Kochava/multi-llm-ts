@@ -138,6 +138,12 @@ export type LlmOpenAIServiceTier = 'auto' | 'default' | 'flex' | 'scale' | 'prio
 export type LlmOpenAIModelOpts = {
   useResponsesApi?: boolean
   responseId?: string
+  // Responses API without server-side state: store:false, encrypted reasoning
+  // items returned to the caller and replayed from Message.reasoningItems, the
+  // whole input re-sent on every request, never previous_response_id (so
+  // responseId is ignored). Implied by toolExecution 'external' and by
+  // customOpts.store === false.
+  responsesStateless?: boolean
   reasoningEffort?: LlmReasoningEffort
   verbosity?: LlmVerbosity
   serviceTier?: LlmOpenAIServiceTier
@@ -231,11 +237,17 @@ export type LlmCompletionOpts = {
 
 } & LlmModelOpts
 
+// an OpenAI Responses API reasoning item ({ type: 'reasoning', id, summary,
+// encrypted_content }), kept verbatim so a turn can be replayed without
+// server-side state. Opaque to callers.
+export type LlmReasoningItem = { type: 'reasoning', [key: string]: any }
+
 export type LlmCompletionPayloadContent = {
   role: LlmRole
   content: string|LlmContentPayload[]
   images?: string[]
   tool_calls?: any[]
+  reasoning_items?: LlmReasoningItem[]
 }
 
 export type LlmCompletionPayloadTool = {
@@ -308,6 +320,9 @@ export type LlmChunkContent = {
   type: 'content'|'reasoning'
   text: string
   thoughtSignature?: string
+  // set on the empty reasoning chunk that closes an OpenAI Responses API
+  // reasoning item, when stateless (see responsesStateless)
+  reasoningItem?: LlmReasoningItem
   done: boolean
 }
 
