@@ -94,6 +94,29 @@ const response = await model.complete(messages, {
 
 **Requires:** `useResponsesApi: true`
 
+### responsesStateless
+
+Use the Responses API without any server-side state:
+
+```typescript
+let reasoningItems = []
+for await (const chunk of model.generate(messages, { responsesStateless: true })) {
+  if (chunk.type === 'reasoning' && chunk.reasoningItem) reasoningItems.push(chunk.reasoningItem)
+  // ...
+}
+
+// keep them on the assistant message: they are replayed with it
+assistantMessage.reasoningItems = reasoningItems
+```
+
+- Every request sends `store: false` and `include: ['reasoning.encrypted_content']`, so OpenAI keeps nothing.
+- Each reasoning item is emitted when it completes, on an empty `reasoning` chunk (`chunk.reasoningItem`). It is opaque: keep it verbatim on `Message.reasoningItems`, and it is replayed before that message.
+- The whole thread is re-sent on every request, tool rounds included. `previous_response_id` is never used, so `responseId` is ignored.
+
+Implied by `toolExecution: 'external'` and by `customOpts: { store: false }`.
+
+**Requires:** a model routed to the Responses API
+
 ### reasoningEffort
 
 Control reasoning effort for o1-series models:

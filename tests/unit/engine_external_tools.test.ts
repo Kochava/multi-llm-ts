@@ -244,11 +244,7 @@ test('invalid JSON arguments are passed through raw', async () => {
   expect(requested[1]).toMatchObject({ id: 'call_2', call: { params: '{"q":"arg"' } })
 })
 
-test('openai Responses API refuses external tool execution', async () => {
-  script.chunks = []
-  const engine = new OpenAI({ apiKey: '123' })
-  await expect(collect(engine, 'gpt-4.1', { toolExecution: 'external', useResponsesApi: true })).rejects.toThrow(/not supported with the Responses API/)
-})
+// the OpenAI Responses API: see engine_openai_responses_stateless.test.ts
 
 // the paths that run tools in their own loop refuse the option rather than run tools
 

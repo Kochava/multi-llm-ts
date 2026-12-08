@@ -1,5 +1,5 @@
 
-import { LlmRole, LlmChunkContent, LlmThinkingBlock, LlmToolCall } from '../types/llm'
+import { LlmRole, LlmChunkContent, LlmReasoningItem, LlmThinkingBlock, LlmToolCall } from '../types/llm'
 import Attachment from './attachment'
 
 export default class Message {
@@ -13,6 +13,8 @@ export default class Message {
   reasoningDetails?: any
   // Anthropic thinking blocks of this turn, replayed before its tool calls
   thinkingBlocks?: LlmThinkingBlock[]
+  // OpenAI Responses API reasoning items of this turn, replayed before it
+  reasoningItems?: LlmReasoningItem[]
 
   get contentForModel(): string {
     return this.content
