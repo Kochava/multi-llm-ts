@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 - [All] New `PluginTool` format for defining tools in `CustomToolPlugin` and `MultiToolPlugin`
 - [All] Tool execution delegate for external per-request tools
+- [All] Caller-executed tool calls (`toolExecution: 'external'`): `generate()` returns the requested calls instead of running them
 - [All] Expose provider base URLs programmatically
 - [Google] Base URL support
 - [Ollama] Handling of logprobs

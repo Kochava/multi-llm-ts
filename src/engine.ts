@@ -139,6 +139,11 @@ export default abstract class LlmEngine {
   }
 
   async complete(model: ChatModel|string, thread: Message[], opts?: LlmCompletionOpts): Promise<LlmResponse> {
+    // each provider's chat() runs tools in its own loop: refuse rather than run
+    // tools the caller asked to run itself
+    if (opts?.toolExecution === 'external') {
+      throw new Error(`[${this.getName()}] toolExecution 'external' is only supported by generate()`)
+    }
     const chatModel = this.toModel(model)
     const messages = this.buildPayload(chatModel, thread, opts)
     return await this.chat(chatModel, messages, opts)

@@ -93,6 +93,7 @@ interface LlmCompletionOpts {
   abortSignal?: AbortSignal
   toolExecutionDelegate?: ToolExecutionDelegate
   toolExecutionValidation?: ValidationCallback
+  toolExecution?: 'internal' | 'external'  // 'external': the caller runs tools
   useOpenAIResponsesApi?: boolean
   [key: string]: any
 }
@@ -176,6 +177,7 @@ interface LlmChunkTool {
 
 type ToolExecutionState =
   | 'preparing'
+  | 'requested'   // toolExecution: 'external' only
   | 'running'
   | 'completed'
   | 'canceled'

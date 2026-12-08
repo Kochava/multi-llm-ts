@@ -52,7 +52,7 @@ interface LlmChunkTool {
   type: 'tool'
   name: string           // Tool/function name
   status: string         // Human-readable status
-  state: 'preparing' | 'running' | 'completed' | 'canceled' | 'error'
+  state: 'preparing' | 'requested' | 'running' | 'completed' | 'canceled' | 'error'
   parameters?: any       // Tool parameters (when running)
   result?: any           // Tool result (when completed)
 }

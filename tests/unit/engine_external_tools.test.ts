@@ -13,6 +13,7 @@ import Anthropic from '../../src/providers/anthropic'
 import Google from '../../src/providers/google'
 import MistralAI from '../../src/providers/mistralai'
 import Groq from '../../src/providers/groq'
+import Ollama from '../../src/providers/ollama'
 import { LlmChunk, LlmToolCall } from '../../src/types/llm'
 
 // the mocked SDKs stream `chunks` for the first request of a test and
@@ -247,6 +248,21 @@ test('openai Responses API refuses external tool execution', async () => {
   script.chunks = []
   const engine = new OpenAI({ apiKey: '123' })
   await expect(collect(engine, 'gpt-4.1', { toolExecution: 'external', useResponsesApi: true })).rejects.toThrow(/not supported with the Responses API/)
+})
+
+// the paths that run tools in their own loop refuse the option rather than run tools
+
+test('complete() refuses external tool execution', async () => {
+  const engine = new OpenAI({ apiKey: '123' })
+  engine.addPlugin(new Plugin1())
+  await expect(engine.complete('gpt-4.1', [new Message('user', 'prompt')], { toolExecution: 'external' })).rejects.toThrow(/only supported by generate\(\)/)
+  expect(script.requests).toBe(0)
+})
+
+test('ollama refuses external tool execution', async () => {
+  const engine = new Ollama({})
+  engine.addPlugin(new Plugin1())
+  await expect(collect(engine, 'llama3.2', { toolExecution: 'external' })).rejects.toThrow(/toolExecution 'external' is not supported/)
 })
 
 //
