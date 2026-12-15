@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 - N/A
 
 ### Fixed
+- [OpenAI] [Anthropic] [Azure] [Mistral] `EngineCreateOpts.maxRetries` now reaches the SDK clients (Groq already did); unset keeps each SDK's default. Mistral's SDK takes a strategy, so only `0` (no retries) applies there
 - [All] Nested array and array-of-array tool params preservation
 - [Ollama] Model variant wildcard for reasoning models
 
