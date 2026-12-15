@@ -1511,16 +1511,20 @@ export default class extends LlmEngine {
     // the Responses API nests the effort rather than taking a flat
     // reasoning_effort; without this the caller's effort is silently dropped
     // for every model routed here
-    // A reasoning model also gets summary 'auto': the Responses API streams no
-    // reasoning text otherwise (response.reasoning_summary_text.delta), and a
-    // replayed reasoning item needs its summary. A caller that can't use
-    // summaries (an unverified OpenAI org) can set customOpts.reasoning.summary.
+    // Reasoning text only streams (response.reasoning_summary_text.delta) when
+    // the request sets reasoning.summary. It is opt-in, because OpenAI refuses
+    // summaries for unverified organizations: a stateless caller (caller-executed
+    // tools, responsesStateless, store:false) gets summary 'auto', and any caller
+    // can set customOpts.reasoning.summary itself. The default path is unchanged.
     if (this.modelSupportsReasoningEffort(model)) {
       const preset = (req.reasoning ?? {}) as NonNullable<ResponseCreateParams['reasoning']>
-      req.reasoning = {
-        ...preset,
-        ...(opts?.reasoningEffort ? { effort: opts.reasoningEffort as ReasoningEffort } : {}),
-        summary: preset.summary !== undefined ? preset.summary : 'auto',
+      const summary = preset.summary !== undefined ? preset.summary : stateless ? 'auto' : undefined
+      if (opts?.reasoningEffort || summary !== undefined) {
+        req.reasoning = {
+          ...preset,
+          ...(opts?.reasoningEffort ? { effort: opts.reasoningEffort as ReasoningEffort } : {}),
+          ...(summary !== undefined ? { summary } : {}),
+        }
       }
     }
 

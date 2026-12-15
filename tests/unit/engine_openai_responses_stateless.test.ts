@@ -264,25 +264,35 @@ test('chat completions never sends reasoning items', () => {
 // reasoning text on the Responses API (it only streams with reasoning.summary set)
 //
 
-test('a reasoning model asks for summaries and keeps the caller\'s effort', async () => {
-  script.responses = [[reasoning(1), message('ok')]]
+test('the default path never asks for summaries: unverified OpenAI orgs would be refused', async () => {
+  script.responses = [[reasoning(1), message('ok')], [message('ok')]]
   await collect(engine(), 'gpt-6.2-sol', thread(), { reasoningEffort: 'high' })
-  expect(request(0).reasoning).toEqual({ effort: 'high', summary: 'auto' })
+  expect(request(0).reasoning).toEqual({ effort: 'high' })
+  await collect(engine(), 'gpt-6.2-sol', thread(), {})
+  expect(request(1)).not.toHaveProperty('reasoning')
 })
 
-test('summaries are asked for without an effort too, and a caller can turn them off', async () => {
-  script.responses = [[message('ok')], [message('ok')]]
-  await collect(engine(), 'gpt-6.2-sol', thread(), {})
+test('a stateless caller gets summaries with the effort it asked for', async () => {
+  script.responses = [[reasoning(1), message('ok')], [message('ok')], [message('ok')]]
+  await collect(engine(), 'gpt-6.2-sol', thread(), { toolExecution: 'external', reasoningEffort: 'high' })
+  expect(request(0).reasoning).toEqual({ effort: 'high', summary: 'auto' })
+  await collect(engine(), 'gpt-6.2-sol', thread(), { responsesStateless: true })
+  expect(request(1).reasoning).toEqual({ summary: 'auto' })
+  // and can still turn them off
+  await collect(engine(), 'gpt-6.2-sol', thread(), { responsesStateless: true, customOpts: { reasoning: { summary: null } } })
+  expect(request(2).reasoning).toEqual({ summary: null })
+})
+
+test('any caller can opt in through customOpts', async () => {
+  script.responses = [[message('ok')]]
+  await collect(engine(), 'gpt-6.2-sol', thread(), { customOpts: { reasoning: { summary: 'auto' } } })
   expect(request(0).reasoning).toEqual({ summary: 'auto' })
-  // an org that may not use summaries (unverified) opts out through customOpts
-  await collect(engine(), 'gpt-6.2-sol', thread(), { customOpts: { reasoning: { summary: null } } })
-  expect(request(1).reasoning).toEqual({ summary: null })
 })
 
 test('reasoning text streams as reasoning chunks, before the answer', async () => {
   const twoParts: LlmReasoningItem = { type: 'reasoning', id: 'rs_9', summary: [{ type: 'summary_text', text: 'first' }, { type: 'summary_text', text: 'second' }], encrypted_content: 'enc' }
   script.responses = [[twoParts, message('Answer')]]
-  const chunks = await collect(engine(), 'gpt-6.2-sol', thread(), {})
+  const chunks = await collect(engine(), 'gpt-6.2-sol', thread(), { responsesStateless: true })
   const text = chunks.filter((c) => c.type === 'reasoning' && (c as any).text).map((c: any) => c.text).join('')
   expect(text).toBe('first\n\nsecond')
   const firstReasoning = chunks.findIndex((c) => c.type === 'reasoning' && (c as any).text)

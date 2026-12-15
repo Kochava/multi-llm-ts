@@ -23,7 +23,7 @@ All notable changes to this project will be documented in this file.
 - [Ollama] Model variant wildcard for reasoning models
 - [OpenAI] Responses API tool-round follow-ups keep `customOpts`, temperature, `max_output_tokens`, `service_tier` and `top_p` (a `store: false` broke every tool round)
 - [OpenAI] `gpt-*-codex` models are routed to the Responses API (chat/completions answers 404)
-- [OpenAI] Responses API reasoning now streams: reasoning models send `reasoning.summary: 'auto'` and `response.reasoning_summary_text.delta` becomes `reasoning` chunks; a reasoning item always carries its `summary` for replay
+- [OpenAI] Responses API reasoning streams when summaries are on: `response.reasoning_summary_text.delta` becomes `reasoning` chunks. Stateless callers (`toolExecution: 'external'`, `responsesStateless`, `store: false`) get `reasoning.summary: 'auto'`; others opt in with `customOpts.reasoning.summary`. A reasoning item always carries its `summary` for replay
 
 ### Removed
 - N/A

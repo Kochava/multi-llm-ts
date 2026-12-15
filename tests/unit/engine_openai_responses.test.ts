@@ -1109,7 +1109,7 @@ test('gpt-6 routes to the Responses API without an explicit opt-in', async () =>
   ], { reasoningEffort: 'low' })
 
   expect(_openai.default.prototype.responses.create).toHaveBeenCalledWith(
-    expect.objectContaining({ model: 'gpt-6-luna', reasoning: { effort: 'low', summary: 'auto' } })
+    expect.objectContaining({ model: 'gpt-6-luna', reasoning: { effort: 'low' } })
   )
 })
 
@@ -1131,7 +1131,7 @@ test('Responses request carries the reasoning effort', async () => {
   ], { reasoningEffort: 'high' })
 
   expect(_openai.default.prototype.responses.create).toHaveBeenCalledWith(
-    expect.objectContaining({ reasoning: { effort: 'high', summary: 'auto' } })
+    expect.objectContaining({ reasoning: { effort: 'high' } })
   )
 })
 
@@ -1143,11 +1143,11 @@ test('Responses request carries efforts the SDK type does not know yet', async (
   ], { reasoningEffort: 'xhigh' })
 
   expect(_openai.default.prototype.responses.create).toHaveBeenCalledWith(
-    expect.objectContaining({ reasoning: { effort: 'xhigh', summary: 'auto' } })
+    expect.objectContaining({ reasoning: { effort: 'xhigh' } })
   )
 })
 
-test('Responses request asks only for summaries when no effort is set', async () => {
+test('Responses request omits reasoning when no effort is set', async () => {
   const openai = new OpenAI(config)
 
   await openai.complete(openai.buildModel('gpt-5.6-luna'), [
@@ -1155,7 +1155,7 @@ test('Responses request asks only for summaries when no effort is set', async ()
   ], {})
 
   const req = (_openai.default.prototype.responses.create as Mock).mock.calls[0][0]
-  expect(req.reasoning).toEqual({ summary: 'auto' })
+  expect(req).not.toHaveProperty('reasoning')
 })
 
 test('Responses request omits reasoning for a non-reasoning model', async () => {
@@ -1185,7 +1185,7 @@ test('Responses follow-up carries instructions and reasoning effort', async () =
   expect(_openai.default.prototype.responses.create).toHaveBeenNthCalledWith(2, expect.objectContaining({
     previous_response_id: 'resp_123',
     instructions: 'instruction',
-    reasoning: { effort: 'low', summary: 'auto' },
+    reasoning: { effort: 'low' },
     tools: expect.any(Array),
   }))
 })
@@ -1205,7 +1205,7 @@ test('Responses streaming follow-up carries instructions and reasoning effort', 
   expect(_openai.default.prototype.responses.create).toHaveBeenNthCalledWith(2, expect.objectContaining({
     previous_response_id: 'resp_123',
     instructions: 'instruction',
-    reasoning: { effort: 'low', summary: 'auto' },
+    reasoning: { effort: 'low' },
     tools: expect.any(Array),
   }), { timeout: 90000 })
 })

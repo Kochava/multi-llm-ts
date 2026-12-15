@@ -129,7 +129,7 @@ const response = await model.complete(messages, {
 
 **Supported models:** o1-preview, o1-mini, o1, and DeepSeek reasoning models
 
-On the OpenAI Responses API a reasoning model also gets `reasoning.summary: 'auto'`, with or without an effort: its reasoning text only streams (as `reasoning` chunks) when summaries are on. An OpenAI organization that may not use summaries (unverified) can opt out with `customOpts: { reasoning: { summary: null } }`.
+On the OpenAI Responses API, reasoning text only streams (as `reasoning` chunks) when summaries are on. Summaries are opt-in, because OpenAI refuses them for unverified organizations: stateless callers (`toolExecution: 'external'`, `responsesStateless`, `store: false`) get `reasoning.summary: 'auto'` and can turn it off with `customOpts: { reasoning: { summary: null } }`; any other caller can opt in with `customOpts: { reasoning: { summary: 'auto' } }`.
 
 **Purpose:** Balances speed vs. reasoning depth:
 - `'low'`: Faster, less reasoning
