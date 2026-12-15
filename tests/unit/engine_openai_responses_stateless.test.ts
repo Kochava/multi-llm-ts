@@ -35,10 +35,19 @@ vi.mock('openai', async () => {
               yield { type: 'response.function_call_arguments.delta', item_id: item.id, delta: item.arguments }
               yield { type: 'response.function_call_arguments.done', item_id: item.id, name: item.name, arguments: item.arguments }
             } else {
-              yield { type: 'response.output_item.added', item: { ...item, ...(item.type === 'message' ? { content: [] } : {}) } }
+              const { stripSummary, ...whole } = item
+              yield { type: 'response.output_item.added', item: { ...whole, ...(item.type === 'message' ? { content: [] } : {}), ...(item.type === 'reasoning' ? { summary: [] } : {}) } }
               if (item.type === 'message') {
                 yield { type: 'response.output_text.delta', delta: item.content[0].text }
               }
+              // reasoning text streams as summary parts and deltas
+              for (const [index, part] of (item.type === 'reasoning' ? item.summary ?? [] : []).entries()) {
+                yield { type: 'response.reasoning_summary_part.added', item_id: item.id, summary_index: index, part: { type: 'summary_text', text: '' } }
+                yield { type: 'response.reasoning_summary_text.delta', item_id: item.id, summary_index: index, delta: part.text }
+              }
+              // some responses close the item without its summary
+              yield { type: 'response.output_item.done', item: stripSummary ? { ...whole, summary: [] } : whole }
+              continue
             }
             yield { type: 'response.output_item.done', item }
           }
@@ -249,4 +258,48 @@ test('chat completions never sends reasoning items', () => {
   const payload = openai.buildPayload(openai.buildModel('gpt-4.1'), [...thread(), turn], { toolExecution: 'external' })
   expect(JSON.stringify(payload)).not.toContain('reasoning_items')
   expect(JSON.stringify(payload)).not.toContain('enc_1')
+})
+
+//
+// reasoning text on the Responses API (it only streams with reasoning.summary set)
+//
+
+test('a reasoning model asks for summaries and keeps the caller\'s effort', async () => {
+  script.responses = [[reasoning(1), message('ok')]]
+  await collect(engine(), 'gpt-6.2-sol', thread(), { reasoningEffort: 'high' })
+  expect(request(0).reasoning).toEqual({ effort: 'high', summary: 'auto' })
+})
+
+test('summaries are asked for without an effort too, and a caller can turn them off', async () => {
+  script.responses = [[message('ok')], [message('ok')]]
+  await collect(engine(), 'gpt-6.2-sol', thread(), {})
+  expect(request(0).reasoning).toEqual({ summary: 'auto' })
+  // an org that may not use summaries (unverified) opts out through customOpts
+  await collect(engine(), 'gpt-6.2-sol', thread(), { customOpts: { reasoning: { summary: null } } })
+  expect(request(1).reasoning).toEqual({ summary: null })
+})
+
+test('reasoning text streams as reasoning chunks, before the answer', async () => {
+  const twoParts: LlmReasoningItem = { type: 'reasoning', id: 'rs_9', summary: [{ type: 'summary_text', text: 'first' }, { type: 'summary_text', text: 'second' }], encrypted_content: 'enc' }
+  script.responses = [[twoParts, message('Answer')]]
+  const chunks = await collect(engine(), 'gpt-6.2-sol', thread(), {})
+  const text = chunks.filter((c) => c.type === 'reasoning' && (c as any).text).map((c: any) => c.text).join('')
+  expect(text).toBe('first\n\nsecond')
+  const firstReasoning = chunks.findIndex((c) => c.type === 'reasoning' && (c as any).text)
+  const firstContent = chunks.findIndex((c) => c.type === 'content' && (c as any).text)
+  expect(firstReasoning).toBeLessThan(firstContent)
+})
+
+test('a reasoning item closed without its summary gets it from the streamed text, for replay', async () => {
+  script.responses = [[{ ...reasoning(1), stripSummary: true }, message('ok')]]
+  const chunks = await collect(engine(), 'gpt-6.2-sol', thread(), { toolExecution: 'external' })
+  const item = (chunks.find((c: any) => c.reasoningItem) as any).reasoningItem
+  expect(item.summary).toEqual([{ type: 'summary_text', text: 'thought 1' }])
+  expect(item).not.toHaveProperty('stripSummary')
+})
+
+test('a reasoning item with no summary at all still carries an empty one', async () => {
+  script.responses = [[{ type: 'reasoning', id: 'rs_0', encrypted_content: 'enc' }, message('ok')]]
+  const chunks = await collect(engine(), 'gpt-6.2-sol', thread(), { toolExecution: 'external' })
+  expect((chunks.find((c: any) => c.reasoningItem) as any).reasoningItem.summary).toEqual([])
 })

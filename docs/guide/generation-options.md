@@ -129,6 +129,8 @@ const response = await model.complete(messages, {
 
 **Supported models:** o1-preview, o1-mini, o1, and DeepSeek reasoning models
 
+On the OpenAI Responses API a reasoning model also gets `reasoning.summary: 'auto'`, with or without an effort: its reasoning text only streams (as `reasoning` chunks) when summaries are on. An OpenAI organization that may not use summaries (unverified) can opt out with `customOpts: { reasoning: { summary: null } }`.
+
 **Purpose:** Balances speed vs. reasoning depth:
 - `'low'`: Faster, less reasoning
 - `'medium'`: Balanced

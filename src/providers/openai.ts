@@ -855,6 +855,8 @@ export default class extends LlmEngine {
         const toolExecutions = new Map<string, Promise<ResponsesToolExecutionResult>>()
         const toolChunkQueue: LlmChunk[] = []
         const preparationStatuses: Record<string, string> = {}
+        // reasoning item id -> its streamed summary text, to fill an item that comes back without one
+        const reasoningSummaries = new Map<string, string>()
         let thinking = false
         let toolRoundStarted = false
         let wakeToolChunks: (() => void) | null = null
@@ -1138,14 +1140,22 @@ export default class extends LlmEngine {
 
             case 'response.output_item.done':
               switch (ev.item.type) {
-                case 'reasoning':
+                case 'reasoning': {
                   thinking = false
-                  roundOutput.push(ev.item)
+                  // a replayed reasoning item must carry its summary: fill it from the
+                  // streamed summary text when the item came back without one
+                  const item = ev.item as any
+                  if (!Array.isArray(item.summary) || !item.summary.length) {
+                    const text = reasoningSummaries.get(item.id ?? '') ?? ''
+                    item.summary = text ? [{ type: 'summary_text', text }] : []
+                  }
+                  roundOutput.push(item)
                   // stateless: the caller keeps it to replay the turn (Message.reasoningItems)
                   if (stateless) {
-                    yield { type: 'reasoning', text: '', reasoningItem: ev.item as any, done: false }
+                    yield { type: 'reasoning', text: '', reasoningItem: item, done: false }
                   }
                   break
+                }
                 case 'message':
                   roundOutput.push(ev.item)
                   break
@@ -1163,6 +1173,26 @@ export default class extends LlmEngine {
                 }
               }
               break
+
+            // reasoning text arrives as summary deltas (only with reasoning.summary set)
+            case 'response.reasoning_summary_text.delta': {
+              if (ev.delta) {
+                const key = ev.item_id ?? ''
+                reasoningSummaries.set(key, (reasoningSummaries.get(key) ?? '') + ev.delta)
+                yield { type: 'reasoning', text: ev.delta, done: false }
+              }
+              break
+            }
+
+            // a new summary part of the same item reads as a new paragraph
+            case 'response.reasoning_summary_part.added': {
+              const key = ev.item_id ?? ''
+              if (reasoningSummaries.get(key)) {
+                reasoningSummaries.set(key, reasoningSummaries.get(key) + '\n\n')
+                yield { type: 'reasoning', text: '\n\n', done: false }
+              }
+              break
+            }
 
             case 'response.output_text.delta': {
               if (ev.delta) {
@@ -1481,8 +1511,17 @@ export default class extends LlmEngine {
     // the Responses API nests the effort rather than taking a flat
     // reasoning_effort; without this the caller's effort is silently dropped
     // for every model routed here
-    if (this.modelSupportsReasoningEffort(model) && opts?.reasoningEffort) {
-      req.reasoning = { effort: opts.reasoningEffort as ReasoningEffort }
+    // A reasoning model also gets summary 'auto': the Responses API streams no
+    // reasoning text otherwise (response.reasoning_summary_text.delta), and a
+    // replayed reasoning item needs its summary. A caller that can't use
+    // summaries (an unverified OpenAI org) can set customOpts.reasoning.summary.
+    if (this.modelSupportsReasoningEffort(model)) {
+      const preset = (req.reasoning ?? {}) as NonNullable<ResponseCreateParams['reasoning']>
+      req.reasoning = {
+        ...preset,
+        ...(opts?.reasoningEffort ? { effort: opts.reasoningEffort as ReasoningEffort } : {}),
+        summary: preset.summary !== undefined ? preset.summary : 'auto',
+      }
     }
 
     // structured output and verbosity both live under the text config here;
