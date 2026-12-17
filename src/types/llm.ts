@@ -31,6 +31,12 @@ export type LlmResponse = {
   logprobs?: LlmLogprob[]
 }
 
+// an Anthropic thinking block, kept verbatim so a tool turn can be replayed
+// in a later request (Anthropic checks the signature). Opaque to callers.
+export type LlmThinkingBlock =
+  { type: 'thinking', thinking: string, signature: string } |
+  { type: 'redacted_thinking', data: string }
+
 export type LlmToolCall = {
   id: string
   function: string
@@ -138,6 +144,12 @@ export type LlmOpenAIServiceTier = 'auto' | 'default' | 'flex' | 'scale' | 'prio
 export type LlmOpenAIModelOpts = {
   useResponsesApi?: boolean
   responseId?: string
+  // Responses API without server-side state: store:false, encrypted reasoning
+  // items returned to the caller and replayed from Message.reasoningItems, the
+  // whole input re-sent on every request, never previous_response_id (so
+  // responseId is ignored). Implied by toolExecution 'external' and by
+  // customOpts.store === false.
+  responsesStateless?: boolean
   reasoningEffort?: LlmReasoningEffort
   verbosity?: LlmVerbosity
   serviceTier?: LlmOpenAIServiceTier
@@ -212,6 +224,12 @@ export type LlmCompletionOpts = {
   toolExecutionDelegate?: ToolExecutionDelegate
   toolExecutionValidation?: LlmToolExecutionValidationCallback
   toolCallGuard?: LlmToolCallGuard
+  // 'external': generate() does not run tools. It streams the turn's text and
+  // reasoning, emits one 'requested' tool chunk per call the model made (all
+  // parallel calls, complete arguments), then ends. The caller runs the tools
+  // and sends the results back in the thread of its next generate() call.
+  // Default 'internal': the engine runs tools and continues the conversation.
+  toolExecution?: 'internal' | 'external'
   toolCallsInThread?: boolean
   caching?: boolean
   visionFallbackModel?: ChatModel
@@ -225,11 +243,18 @@ export type LlmCompletionOpts = {
 
 } & LlmModelOpts
 
+// an OpenAI Responses API reasoning item ({ type: 'reasoning', id, summary,
+// encrypted_content }), kept verbatim so a turn can be replayed without
+// server-side state. Opaque to callers.
+export type LlmReasoningItem = { type: 'reasoning', [key: string]: any }
+
 export type LlmCompletionPayloadContent = {
   role: LlmRole
   content: string|LlmContentPayload[]
   images?: string[]
   tool_calls?: any[]
+  thinking_blocks?: LlmThinkingBlock[]
+  reasoning_items?: LlmReasoningItem[]
 }
 
 export type LlmCompletionPayloadTool = {
@@ -302,6 +327,11 @@ export type LlmChunkContent = {
   type: 'content'|'reasoning'
   text: string
   thoughtSignature?: string
+  // set on the empty reasoning chunk that closes an Anthropic thinking block
+  thinkingBlock?: LlmThinkingBlock
+  // set on the empty reasoning chunk that closes an OpenAI Responses API
+  // reasoning item, when stateless (see responsesStateless)
+  reasoningItem?: LlmReasoningItem
   done: boolean
 }
 
@@ -310,7 +340,8 @@ export type LlmChunkStream ={
   stream: LlmStream
 }
 
-export type ToolExecutionState = 'preparing' | 'running' | 'completed' | 'canceled' | 'error'
+// 'requested' is only emitted with toolExecution: 'external'
+export type ToolExecutionState = 'preparing' | 'requested' | 'running' | 'completed' | 'canceled' | 'error'
 
 export type LlmChunkTool = {
   type: 'tool'

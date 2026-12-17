@@ -156,6 +156,7 @@ interface LlmCompletionOpts {
   schema?: ZodSchema             // Structured output schema
   abortSignal?: AbortSignal      // Cancellation signal
   toolExecutionValidation?: ValidationCallback
+  toolExecution?: 'internal' | 'external'  // see Caller-Executed Tools
   useOpenAIResponsesApi?: boolean
 
   // Provider-specific
@@ -209,7 +210,7 @@ interface LlmChunkTool {
   type: 'tool'
   name: string
   status: string
-  state: 'preparing' | 'running' | 'completed' | 'canceled' | 'error'
+  state: 'preparing' | 'requested' | 'running' | 'completed' | 'canceled' | 'error'
   parameters?: any
   result?: any
 }
