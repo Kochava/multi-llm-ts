@@ -12,6 +12,7 @@ export default class extends OpenAI {
       apiKey: config.apiKey,
       deployment: config.deployment,
       apiVersion: config.apiVersion,
+      ...(config.maxRetries !== undefined ? { maxRetries: config.maxRetries } : {}),
       dangerouslyAllowBrowser: true,
     }) 
   }

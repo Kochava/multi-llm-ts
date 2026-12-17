@@ -61,6 +61,8 @@ export default class extends LlmEngine {
     this.client = new Anthropic({
       apiKey: config.apiKey,
       baseURL: config.baseURL,
+      // only when set: the SDK otherwise retries 429s and 5xx itself, hiding the status
+      ...(config.maxRetries !== undefined ? { maxRetries: config.maxRetries } : {}),
       dangerouslyAllowBrowser: true,
     })
     this.computerInfo = computerInfo

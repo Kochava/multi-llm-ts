@@ -60,6 +60,8 @@ export default class extends LlmEngine {
       apiKey: opts?.apiKey || config.apiKey,
       baseURL: opts?.baseURL || config.baseURL || defaultBaseUrl,
       timeout: opts?.timeout || config.timeout || undefined,
+      // only when set: the SDK otherwise retries 429s and 5xx itself (twice), hiding the status
+      ...((opts?.maxRetries ?? config.maxRetries) !== undefined ? { maxRetries: opts?.maxRetries ?? config.maxRetries } : {}),
       dangerouslyAllowBrowser: true
     })
   }

@@ -34,6 +34,9 @@ export default class extends LlmEngine {
     this.client = new Mistral({
       apiKey: config.apiKey || '',
       serverURL: config.baseURL,
+      // the Mistral SDK takes a retry strategy, not a count: maxRetries 0 turns its retries off;
+      // any other value keeps the SDK's own backoff
+      ...(config.maxRetries === 0 ? { retryConfig: { strategy: 'none' as const } } : {}),
     })
   }
 
