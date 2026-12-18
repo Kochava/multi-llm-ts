@@ -7,16 +7,24 @@ All notable changes to this project will be documented in this file.
 ### Added
 - [All] New `PluginTool` format for defining tools in `CustomToolPlugin` and `MultiToolPlugin`
 - [All] Tool execution delegate for external per-request tools
+- [All] Caller-executed tool calls (`toolExecution: 'external'`): `generate()` returns the requested calls instead of running them
 - [All] Expose provider base URLs programmatically
+- [OpenAI] Caller-executed tool calls on the Responses API
+- [OpenAI] Stateless Responses API (`responsesStateless`): `store: false`, encrypted reasoning items replayed from `Message.reasoningItems`, no `previous_response_id`
 - [Google] Base URL support
+- [Anthropic] Thinking blocks replay across separate `generate()` calls with caller-executed tools (`Message.thinkingBlocks`)
 - [Ollama] Handling of logprobs
 
 ### Changed
 - N/A
 
 ### Fixed
+- [OpenAI] [Anthropic] [Azure] [Mistral] `EngineCreateOpts.maxRetries` now reaches the SDK clients (Groq already did); unset keeps each SDK's default. Mistral's SDK takes a strategy, so only `0` (no retries) applies there
 - [All] Nested array and array-of-array tool params preservation
 - [Ollama] Model variant wildcard for reasoning models
+- [OpenAI] Responses API tool-round follow-ups keep `customOpts`, temperature, `max_output_tokens`, `service_tier` and `top_p` (a `store: false` broke every tool round)
+- [OpenAI] `gpt-*-codex` models are routed to the Responses API (chat/completions answers 404)
+- [OpenAI] Responses API reasoning streams when summaries are on: `response.reasoning_summary_text.delta` becomes `reasoning` chunks. Stateless callers (`toolExecution: 'external'`, `responsesStateless`, `store: false`) get `reasoning.summary: 'auto'`; others opt in with `customOpts.reasoning.summary`. A reasoning item always carries its `summary` for replay
 
 ### Removed
 - N/A

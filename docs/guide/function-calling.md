@@ -258,6 +258,7 @@ console.log(response2.content)
 
 - Create custom [Plugins](/guide/plugins) for your use case
 - Use [Tool Execution Delegate](/guide/tool-delegate) for dynamic external tools
+- Run tools yourself with [Caller-Executed Tools](/guide/caller-executed-tools)
 - Implement [Tool Validation](/guide/tool-validation) for security
 - Learn about [Abort Operations](/guide/abort) for cancellation
 - Review [Streaming](/guide/streaming) for real-time updates

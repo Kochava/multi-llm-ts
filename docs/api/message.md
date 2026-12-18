@@ -65,6 +65,25 @@ Exclude from conversation history:
 message.transient?: boolean
 ```
 
+### thinkingBlocks
+
+Anthropic thinking blocks of an assistant turn, replayed verbatim before its tool calls (see [Caller-Executed Tools](/guide/caller-executed-tools#anthropic-extended-thinking)). Opaque: store them and send them back unchanged.
+
+```typescript
+message.thinkingBlocks?: Array<
+  { type: 'thinking', thinking: string, signature: string } |
+  { type: 'redacted_thinking', data: string }
+>
+```
+
+### reasoningItems
+
+OpenAI Responses API reasoning items of an assistant turn, replayed verbatim before it when stateless (see [`responsesStateless`](/guide/generation-options#responsesstateless)). Opaque: store them and send them back unchanged.
+
+```typescript
+message.reasoningItems?: Array<{ type: 'reasoning', [key: string]: any }>
+```
+
 ## Methods
 
 ### attach()

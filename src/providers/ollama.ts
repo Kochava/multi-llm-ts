@@ -296,6 +296,12 @@ export default class extends LlmEngine {
 
   async stream(model: ChatModel, thread: Message[], opts?: LlmCompletionOpts): Promise<LlmStreamingResponse<OllamaStreamingContext>> {
 
+    // ollama runs tools in its own streaming loop: refuse rather than run
+    // tools the caller asked to run itself
+    if (opts?.toolExecution === 'external') {
+      throw new Error(`[${this.getName()}] toolExecution 'external' is not supported (model ${model.id})`)
+    }
+
     // model: switch to vision if needed
     model = this.selectModel(model, thread, opts)
 
